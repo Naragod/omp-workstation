@@ -4,17 +4,14 @@ Account switching, a usage-aware status line, a reply gate, and one-step setup f
 
 ## Install
 
+Clone the repo and link it into OMP:
+
 ```sh
-omp plugin install omp-workstation
+git clone https://github.com/Naragod/omp-workstation.git
+omp plugin link /path/to/omp-workstation
 ```
 
 Restart OMP. The first session asks to apply the packaged settings and skills. It writes `config.yml`, `account-switcher.json`, `reply-gate.json`, and `mcp.json` into `~/.omp/agent`. It copies the kit's skills and your Claude Code skills from `~/.claude/skills` into `~/.omp/agent/skills`. It backs up each file first. Restart OMP after it applies them.
-
-For a local checkout:
-
-```sh
-omp plugin link /path/to/omp-workstation
-```
 
 Run `/workstation-setup` in OMP to apply the packaged settings.
 
