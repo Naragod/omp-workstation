@@ -217,12 +217,13 @@ def bare_line(raw):
     return re.sub(r"[*_#>]", " ", raw).strip()
 
 
-def sentences(prose):
+def sentences(prose, english=True):
     """`(sentence, words)` pairs. A newline ends a sentence, so bullets never
-    merge into one fake long sentence."""
+    merge into one fake long sentence. Non-English counts accented letters."""
+    word_pattern = r"[A-Za-z][A-Za-z'-]*" if english else r"[^\W\d_][\w'’-]*"
     for raw in prose.splitlines():
         for sent in re.split(r"(?<=[.!?:])\s+", bare_line(raw)):
-            words = re.findall(r"[A-Za-z][A-Za-z'-]*", sent)
+            words = re.findall(word_pattern, sent)
             if words:
                 yield sent, words
 
@@ -238,10 +239,10 @@ def reading_grade(prose):
     return round(grade, 1)
 
 
-def sentence_stats(prose):
+def sentence_stats(prose, english=True):
     """Per-sentence word counts, and the sentences over the single cap."""
     counts, overlong = [], []
-    for sent, words in sentences(prose):
+    for sent, words in sentences(prose, english):
         counts.append(len(words))
         if len(words) > MAX_ONE_WORDS:
             snippet = sent.strip()
@@ -251,16 +252,16 @@ def sentence_stats(prose):
     return counts, overlong
 
 
-def measured_blocks(prose, grade_ceiling):
+def measured_blocks(prose, grade_ceiling, english=True):
     """The block tier's numbers: the reading grade and the sentence caps."""
     lines = []
-    grade = reading_grade(prose)
+    grade = reading_grade(prose) if english else None
     if grade is not None and grade > grade_ceiling:
         lines.append(
             f"Reading grade {grade:.1f}, and the ceiling is {grade_ceiling:.0f}. "
             "Use shorter words and shorter sentences."
         )
-    counts, overlong = sentence_stats(prose)
+    counts, overlong = sentence_stats(prose, english)
     avg = (sum(counts) / len(counts)) if counts else 0.0
     if overlong:
         lines.append(f"Sentences over {MAX_ONE_WORDS} words (split each into two):")
@@ -273,13 +274,14 @@ def measured_blocks(prose, grade_ceiling):
     return lines
 
 
-def pattern_blocks(prose):
-    """The block tier's fixed strings: banned words, dashes, tags, a preamble
-    opener, a bare filename."""
+def pattern_blocks(prose, english=True):
+    """The block tier's fixed strings: dashes, tags, and a bare filename in
+    every language; banned words and a preamble opener in English."""
     lines = []
-    banned = find_banned(prose)
-    if banned:
-        lines.append("Banned words to cut or swap: " + ", ".join(sorted(set(banned))))
+    if english:
+        banned = find_banned(prose)
+        if banned:
+            lines.append("Banned words to cut or swap: " + ", ".join(sorted(set(banned))))
     if DASH.search(prose):
         lines.append("A dash (em or en) is in the prose. Split the sentence or use a comma.")
     tags = HTML_TAG.findall(prose)
@@ -288,69 +290,73 @@ def pattern_blocks(prose):
     tools = TOOL_TAG.findall(prose)
     if tools:
         lines.append("A tool tag typed as text: " + ", ".join(sorted(set(tools))))
-    opener = PREAMBLE.match(first_prose_line(prose))
-    if opener:
-        lines.append(f'The first line opens with "{opener.group(0)}". Lead with the answer.')
+    if english:
+        opener = PREAMBLE.match(first_prose_line(prose))
+        if opener:
+            lines.append(f'The first line opens with "{opener.group(0)}". Lead with the answer.')
     bare_filenames = sorted(set(m.group(0) for m in BARE_FILENAME.finditer(prose)))
     if bare_filenames:
         lines.append("Filenames without backticks: " + ", ".join(bare_filenames))
     return lines
 
 
-def blocks_for(prose, grade_ceiling):
+def blocks_for(prose, grade_ceiling, english=True):
     """The block tier: every hit is a rewrite."""
-    return measured_blocks(prose, grade_ceiling) + pattern_blocks(prose)
+    return measured_blocks(prose, grade_ceiling, english) + pattern_blocks(prose, english)
 
 
-def warns_for(prose):
+def warns_for(prose, english=True):
     """The warn tier: a person or the judge decides."""
     lines = []
-    vocab = find_vocab(prose)
-    if vocab:
-        lines.append("Finance words with a plain swap (VOCAB.md): " + "; ".join(vocab))
-    joins = bullet_joins(prose)
-    if joins:
-        lines.append(f"{len(joins)} bullet(s) joined by 'and', ';' or a dash. One claim per bullet?")
-    passive = PASSIVE.findall(prose)
-    if passive:
-        sample = ", ".join(f"{a} {b}" for a, b in passive[:3])
-        lines.append(f"Passive voice? {sample}")
-    if THERE_OPENER.search(prose):
-        lines.append('A sentence opens with "There is/are". Name the subject instead.')
-    low = prose.lower()
-    anon = [name for name in ANONYMOUS if has_term(name, low)]
-    if anon:
-        lines.append("Name the file, not its role: " + ", ".join(anon))
-    negative = [t for t in NEGATIVE if has_term(t, low)]
-    if FILLER_SO.search(prose):
-        negative.append("so (sentence opener)")
-    if negative:
-        lines.append("Negative framing; reframe positively ('X, rather than Y'): "
-                     + ", ".join(negative))
+    if english:
+        vocab = find_vocab(prose)
+        if vocab:
+            lines.append("Finance words with a plain swap (VOCAB.md): " + "; ".join(vocab))
+        joins = bullet_joins(prose)
+        if joins:
+            lines.append(f"{len(joins)} bullet(s) joined by 'and', ';' or a dash. One claim per bullet?")
+        passive = PASSIVE.findall(prose)
+        if passive:
+            sample = ", ".join(f"{a} {b}" for a, b in passive[:3])
+            lines.append(f"Passive voice? {sample}")
+        if THERE_OPENER.search(prose):
+            lines.append('A sentence opens with "There is/are". Name the subject instead.')
+        low = prose.lower()
+        anon = [name for name in ANONYMOUS if has_term(name, low)]
+        if anon:
+            lines.append("Name the file, not its role: " + ", ".join(anon))
+        negative = [t for t in NEGATIVE if has_term(t, low)]
+        if FILLER_SO.search(prose):
+            negative.append("so (sentence opener)")
+        if negative:
+            lines.append("Negative framing; reframe positively ('X, rather than Y'): "
+                         + ", ".join(negative))
     prose_lines = [l for l in prose.splitlines() if l.strip()]
     if len(prose_lines) > MAX_PROSE_LINES:
         lines.append(f"{len(prose_lines)} lines of prose; the guide is {MAX_PROSE_LINES} unless detail was asked for.")
     return lines
 
 
-def lint(text, grade_ceiling=MAX_GRADE, strictness="standard"):
-    """`(blocks, warns)` for the chosen strictness.
+def lint(text, grade_ceiling=MAX_GRADE, strictness="standard", language="English"):
+    """`(blocks, warns)` for the chosen strictness and language.
 
     standard: the block tier fails, warnings advise.
     strict: warnings join the block tier.
     relaxed: only hard pattern checks block.
+    Non-English replies skip English word checks and the Flesch-Kincaid grade.
     """
+    english = language.strip().lower().startswith("en")
     prose = prose_only(text)
     if strictness == "relaxed":
-        return pattern_blocks(prose), []
-    blocks = blocks_for(prose, grade_ceiling)
-    warns = warns_for(prose)
+        return pattern_blocks(prose, english), []
+    blocks = blocks_for(prose, grade_ceiling, english)
+    warns = warns_for(prose, english)
     if strictness == "strict":
         return blocks + warns, []
     return blocks, warns
 
 
-def contract(grade_ceiling=MAX_GRADE, strictness="standard"):
+def contract(grade_ceiling=MAX_GRADE, strictness="standard", language="English"):
     """The terms and caps as one block, for `reply-rules.sh` to print into
     context before a reply is drafted."""
     strictness_line = {
@@ -358,6 +364,18 @@ def contract(grade_ceiling=MAX_GRADE, strictness="standard"):
         "standard": "STRICTNESS: standard. Only the block tier fails a reply.",
         "relaxed": "STRICTNESS: relaxed. Grade, sentence caps, and warnings do not block.",
     }[strictness]
+    if not language.strip().lower().startswith("en"):
+        return "\n".join([
+            f"LANGUAGE: {language}. Reply in {language}.",
+            f"SENTENCE CAPS: average under {MAX_AVG_WORDS} words, "
+            f"no single sentence over {MAX_ONE_WORDS}.",
+            "ALSO BLOCKED: an em or en dash; <details>/<summary>/<br>; a tool tag "
+            "typed as text; a filename without backticks.",
+            "English word checks and the Flesch-Kincaid grade are off.",
+            strictness_line,
+            "Code fences, inline code, and ascii diagrams are exempt. A table's "
+            "words count toward every rule above.",
+        ])
     return "\n".join([
         "BANNED TERMS (each one blocks the reply):",
         "  " + ", ".join(BANNED),
@@ -391,9 +409,10 @@ def read_draft(argv):
 
 
 def parse_args(argv):
-    """`--grade N` and `--strictness level` before the draft path."""
+    """`--grade N`, `--strictness level`, and `--language name` before the draft path."""
     grade = MAX_GRADE
     strictness = "standard"
+    language = "English"
     rest = []
     index = 0
     while index < len(argv):
@@ -411,18 +430,22 @@ def parse_args(argv):
                 strictness = candidate
             index += 2
             continue
+        if arg == "--language" and index + 1 < len(argv):
+            language = argv[index + 1].strip() or "English"
+            index += 2
+            continue
         rest.append(arg)
         index += 1
-    return grade, strictness, rest
+    return grade, strictness, language, rest
 
 
 def main():
-    grade, strictness, argv = parse_args(sys.argv[1:])
+    grade, strictness, language, argv = parse_args(sys.argv[1:])
     if argv[:1] == ["--list"]:
-        print(contract(grade, strictness))
+        print(contract(grade, strictness, language))
         return 0
 
-    blocks, warns = lint(read_draft(argv), grade, strictness)
+    blocks, warns = lint(read_draft(argv), grade, strictness, language)
     print("\n".join(blocks) if blocks else "OK")
     for warn in warns:
         print("WARN: " + warn)

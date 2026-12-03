@@ -23,7 +23,7 @@ Run `/workstation-setup` in OMP to apply the packaged settings.
 - `/account` adds, edits, deletes, and switches accounts. `/account add litellm` adds LiteLLM with its first available model. `/account add litellm LiteLLM litellm/claude-opus-5-5` sets the model. It shows credits, plan usage, reset times, and login state.
 - The status line shows the model, total account credit left, session spend, and account. All windows read one shared OpenRouter credits cache for the amount left.
 - A spent Claude plan opens a prompt to wait, switch account, or use OpenRouter. The prompt runs outside OMP's 30 second handler cap.
-- The reply gate checks replies against `RULES.md` on every account. `/reply-gate strictness strict|standard|relaxed` sets how much blocks. `/reply-gate grade 1-16` sets the reading ceiling.
+- The reply gate checks replies against `RULES.md` on every account. `/reply-gate` opens a menu for on/off, grade, language, and strictness. The same settings take arguments: `/reply-gate grade 1-16`, `/reply-gate language Spanish`, `/reply-gate strictness strict|standard|relaxed`.
 - `config.yml` uses fullscreen screen mode, so terminal `Cmd+K` cannot desync the inline transcript.
 
 ## Move your setup

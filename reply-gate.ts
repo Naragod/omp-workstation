@@ -17,6 +17,7 @@ type GateSettings = {
 	timeoutMs: number;
 	strictness: Strictness;
 	gradeLevel: number;
+	language: string;
 };
 
 type LintResult = { passes: boolean; blocks: string[]; output: string };
@@ -33,6 +34,7 @@ const DEFAULTS: GateSettings = {
 	timeoutMs: 15_000,
 	strictness: "standard",
 	gradeLevel: 5,
+	language: "English",
 };
 
 const FIGURE = /(?<![\w/])\$?\d[\d,.]*(?:\s?(?:ms|s|MB|GB|KB|k|M|%))?/g;
@@ -47,8 +49,11 @@ function contract(settings: GateSettings): string {
 			: settings.strictness === "relaxed"
 				? " Only hard pattern checks block."
 				: "";
+	const english = settings.language.trim().toLowerCase().startsWith("en");
+	const grade = english ? `grade ${settings.gradeLevel} reading level at most, ` : "";
+	const language = english ? "" : ` Reply in ${settings.language}. English word checks are off.`;
 	return `# Reply contract
-Every reply to the user follows RULES.md: grade ${settings.gradeLevel} reading level at most, plain common words, answer first, one idea per line, short sentences, present tense, active voice, "we" for shared work, real filenames in backticks, no em or en dashes.${strictness} A checker reads each reply before the user sees it.`;
+Every reply to the user follows RULES.md: ${grade}plain common words, answer first, one idea per line, short sentences, present tense, active voice, "we" for shared work, real filenames in backticks, no em or en dashes.${strictness}${language} A checker reads each reply before the user sees it.`;
 }
 
 function expandHome(path: string): string {
@@ -74,6 +79,9 @@ function readSettings(): GateSettings {
 	const grade = typeof raw.gradeLevel === "number" && Number.isFinite(raw.gradeLevel)
 		? Math.min(16, Math.max(1, Math.round(raw.gradeLevel)))
 		: DEFAULTS.gradeLevel;
+	const language = typeof raw.language === "string" && raw.language.trim()
+		? raw.language.trim().replace(/\s+/g, " ").slice(0, 40)
+		: DEFAULTS.language;
 	return {
 		enabled: raw.enabled !== false,
 		model: typeof raw.model === "string" ? raw.model : DEFAULTS.model,
@@ -82,6 +90,7 @@ function readSettings(): GateSettings {
 		timeoutMs: typeof raw.timeoutMs === "number" ? raw.timeoutMs : DEFAULTS.timeoutMs,
 		strictness,
 		gradeLevel: grade,
+		language,
 	};
 }
 
@@ -97,6 +106,8 @@ function runLint(settings: GateSettings, text: string): Promise<LintResult> {
 		String(settings.gradeLevel),
 		"--strictness",
 		settings.strictness,
+		"--language",
+		settings.language,
 	];
 	const child = spawn("python3", args, { stdio: ["pipe", "pipe", "pipe"] });
 	let output = "";
@@ -136,8 +147,8 @@ function codeBlocksChanged(draft: string, rewrite: string): boolean {
 	return before.length !== after.length || before.some((block, index) => block !== after[index]);
 }
 
-function rewritePrompt(rules: string, draft: string, current: string, hits: string[]): string {
-	return `Rewrite REPLY so every lint hit is gone and it follows RULES. Make the smallest edit that works. Keep every fact, number, filename, link, and code span byte for byte. Keep every fenced code block exactly as it is. Never add a fact, filename, or code span that is not in ORIGINAL. Keep the same headings, bullets, and tables. Return only the rewritten reply.
+function rewritePrompt(rules: string, draft: string, current: string, hits: string[], language: string): string {
+	return `Rewrite REPLY so every lint hit is gone and it follows RULES. Make the smallest edit that works. Keep every fact, number, filename, link, and code span byte for byte. Keep every fenced code block exactly as it is. Never add a fact, filename, or code span that is not in ORIGINAL. Keep the same headings, bullets, and tables. Keep the reply in ${language}. Return only the rewritten reply.
 
 RULES:
 ${rules}
@@ -237,7 +248,7 @@ async function checkText(ctx: ExtensionContext, settings: GateSettings, draft: s
 	ctx.ui.setWorkingMessage("Checking reply");
 	try {
 		for (let pass = 1; pass <= 2; pass += 1) {
-			const fix = await askForFix(ctx, fixModel, settings, rewritePrompt(rules, draft, best.text, best.hits));
+			const fix = await askForFix(ctx, fixModel, settings, rewritePrompt(rules, draft, best.text, best.hits, settings.language));
 			cost += fix.cost;
 			if (!fix.text) continue;
 			const facts = changedFacts(draft, fix.text);
@@ -263,6 +274,110 @@ async function checkText(ctx: ExtensionContext, settings: GateSettings, draft: s
 	}
 	log({ outcome: "still-failing", hits: best.hits, cost, ms: Date.now() - started, fixModel });
 	return best.text;
+}
+
+const LANGUAGES = ["English", "Spanish", "French", "German", "Portuguese", "Italian"];
+
+function saveSettings(patch: Partial<GateSettings>): void {
+	writeJson(SETTINGS_PATH, { ...readJson(SETTINGS_PATH), ...patch });
+}
+
+function showStatus(ctx: ExtensionContext): void {
+	const settings = readSettings();
+	const fixModel = selectedFixModel(settings) ?? "off";
+	ctx.ui.notify(
+		[
+			`Reply check: ${settings.enabled ? "on" : "off"}`,
+			`Strictness: ${settings.strictness}`,
+			`Grade level: ${settings.gradeLevel}`,
+			`Language: ${settings.language}`,
+			`Fix model: ${fixModel}`,
+			`Lint script: ${settings.lintScript}${existsSync(settings.lintScript) ? "" : " (missing)"}`,
+			`Rules: ${settings.rulesPath}${existsSync(settings.rulesPath) ? "" : " (missing)"}`,
+			`Log: ${LOG_PATH}`,
+		].join("\n"),
+		"info",
+	);
+}
+
+async function pickGrade(ctx: ExtensionContext): Promise<void> {
+	const entered = await ctx.ui.input("Grade level (1-16)", String(readSettings().gradeLevel));
+	if (entered === undefined) return;
+	const grade = Number(entered.trim());
+	if (!Number.isInteger(grade) || grade < 1 || grade > 16) {
+		ctx.ui.notify("Grade level must be a whole number from 1 to 16.", "warning");
+		return;
+	}
+	saveSettings({ gradeLevel: grade });
+	ctx.ui.notify(`Reply check grade level: ${grade}.`, "info");
+}
+
+async function pickStrictness(ctx: ExtensionContext): Promise<void> {
+	const picked = await ctx.ui.select("Strictness", [
+		{ label: "strict", description: "Warnings block too" },
+		{ label: "standard", description: "Banned words, grade, sentence caps block" },
+		{ label: "relaxed", description: "Only hard pattern checks block" },
+	]);
+	if (!picked) return;
+	saveSettings({ strictness: picked as Strictness });
+	ctx.ui.notify(`Reply check strictness: ${picked}.`, "info");
+}
+
+async function pickLanguage(ctx: ExtensionContext): Promise<void> {
+	const current = readSettings().language;
+	const other = "Other...";
+	const options = LANGUAGES.map(language => ({
+		label: language,
+		description: language === current ? "Current" : "",
+	}));
+	options.push({ label: other, description: "Type a language" });
+	const picked = await ctx.ui.select("Reply language", options);
+	if (!picked) return;
+	if (picked !== other) {
+		saveSettings({ language: picked });
+		ctx.ui.notify(`Reply language: ${picked}.`, "info");
+		return;
+	}
+	const entered = await ctx.ui.input("Reply language", current);
+	const language = entered?.trim().replace(/\s+/g, " ").slice(0, 40);
+	if (!language) return;
+	saveSettings({ language });
+	ctx.ui.notify(`Reply language: ${language}.`, "info");
+}
+
+async function runMenu(ctx: ExtensionContext): Promise<void> {
+	for (;;) {
+		const settings = readSettings();
+		const toggle = settings.enabled ? "Turn off" : "Turn on";
+		const choice = await ctx.ui.select(`Reply gate: ${settings.enabled ? "on" : "off"}`, [
+			{ label: toggle, description: settings.enabled ? "Stop checking replies" : "Check replies again" },
+			{ label: "Grade level", description: `Grade ${settings.gradeLevel}` },
+			{ label: "Strictness", description: settings.strictness },
+			{ label: "Language", description: settings.language },
+			{ label: "Status", description: "Show every setting" },
+			{ label: "Done", description: "Close this menu" },
+		]);
+		if (!choice || choice === "Done") return;
+		if (choice === toggle) {
+			const enabled = !settings.enabled;
+			saveSettings({ enabled });
+			ctx.ui.notify(`Reply check ${enabled ? "on" : "off"}.`, "info");
+			continue;
+		}
+		if (choice === "Grade level") {
+			await pickGrade(ctx);
+			continue;
+		}
+		if (choice === "Strictness") {
+			await pickStrictness(ctx);
+			continue;
+		}
+		if (choice === "Language") {
+			await pickLanguage(ctx);
+			continue;
+		}
+		if (choice === "Status") showStatus(ctx);
+	}
 }
 
 export default function replyGate(pi: ExtensionAPI) {
@@ -299,86 +414,98 @@ export default function replyGate(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("reply-gate", {
-		description: "Reply check: /reply-gate [on|off|strictness <level>|grade <1-16>]",
+		description: "Reply check menu: /reply-gate [on|off|grade <1-16>|language <name>|strictness <level>|status]",
 		getArgumentCompletions: prefix => {
-			const [first = "", ...rest] = prefix.trimStart().split(/\s+/);
+			const [typedFirst = "", ...rest] = prefix.trimStart().split(/\s+/);
+			const first = typedFirst.toLowerCase();
+			const typed = rest.join(" ").toLowerCase();
 			if (rest.length > 0) {
 				if (first === "strictness") {
 					return [
-						{ value: "strict", label: "Warnings block too" },
-						{ value: "standard", label: "Default checks" },
-						{ value: "relaxed", label: "Hard patterns only" },
-					];
+						{ value: "strictness strict", label: "strict", description: "Warnings block too" },
+						{ value: "strictness standard", label: "standard", description: "Default checks" },
+						{ value: "strictness relaxed", label: "relaxed", description: "Hard patterns only" },
+					].filter(option => option.value.startsWith(`strictness ${typed}`.trim()));
+				}
+				if (first === "grade" || first === "level" || first === "grade-level") {
+					return Array.from({ length: 16 }, (_, index) => ({
+						value: `${first} ${index + 1}`,
+						label: `Grade ${index + 1}`,
+					})).filter(option => option.value.startsWith(`${first} ${typed}`.trim()));
+				}
+				if (first === "language" || first === "lang") {
+					return LANGUAGES.map(language => ({
+						value: `${first} ${language}`,
+						label: language,
+					})).filter(option => option.value.toLowerCase().startsWith(`${first} ${typed}`.trim()));
 				}
 				return [];
 			}
 			return [
 				{ value: "on", label: "Turn on" },
 				{ value: "off", label: "Turn off" },
-				{ value: "strictness", label: "Set strictness" },
 				{ value: "grade", label: "Set grade level" },
+				{ value: "strictness", label: "Set strictness" },
+				{ value: "language", label: "Set reply language" },
 				{ value: "status", label: "Show status" },
-			].filter(option => option.value.startsWith(first.toLowerCase()));
+			].filter(option => option.value.startsWith(first));
 		},
 		handler: async (args, ctx) => {
 			const parts = args.trim().split(/\s+/).filter(Boolean);
 			const command = parts[0]?.toLowerCase();
+			if (!command) {
+				await runMenu(ctx);
+				return;
+			}
+			if (command === "menu") {
+				await runMenu(ctx);
+				return;
+			}
+			if (command === "status") {
+				showStatus(ctx);
+				return;
+			}
 			if (command === "on" || command === "off") {
-				writeJson(SETTINGS_PATH, { ...readJson(SETTINGS_PATH), enabled: command === "on" });
+				saveSettings({ enabled: command === "on" });
 				ctx.ui.notify(`Reply check ${command}.`, "info");
 				return;
 			}
 			if (command === "strictness") {
 				const level = parts[1]?.toLowerCase();
 				if (level === "strict" || level === "standard" || level === "relaxed") {
-					writeJson(SETTINGS_PATH, { ...readJson(SETTINGS_PATH), strictness: level });
+					saveSettings({ strictness: level });
 					ctx.ui.notify(`Reply check strictness: ${level}.`, "info");
 					return;
 				}
-				const picked = await ctx.ui.select("Strictness", [
-					{ label: "strict", description: "Warnings block too" },
-					{ label: "standard", description: "Banned words, grade, sentence caps block" },
-					{ label: "relaxed", description: "Only hard pattern checks block" },
-				]);
-				if (!picked) return;
-				writeJson(SETTINGS_PATH, { ...readJson(SETTINGS_PATH), strictness: picked });
-				ctx.ui.notify(`Reply check strictness: ${picked}.`, "info");
+				await pickStrictness(ctx);
 				return;
 			}
 			if (command === "grade" || command === "level" || command === "grade-level") {
-				const saveGrade = (grade: number) => {
-					writeJson(SETTINGS_PATH, { ...readJson(SETTINGS_PATH), gradeLevel: grade });
-					ctx.ui.notify(`Reply check grade level: ${grade}.`, "info");
-				};
-				const parsed = Number(parts[1]);
-				if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 16) {
-					saveGrade(parsed);
+				if (parts[1] === undefined) {
+					await pickGrade(ctx);
 					return;
 				}
-				const entered = await ctx.ui.input("Grade level (1-16)", String(readSettings().gradeLevel));
-				if (entered === undefined) return;
-				const grade = Number(entered);
+				const grade = Number(parts[1]);
 				if (!Number.isInteger(grade) || grade < 1 || grade > 16) {
 					ctx.ui.notify("Grade level must be a whole number from 1 to 16.", "warning");
 					return;
 				}
-				saveGrade(grade);
+				saveSettings({ gradeLevel: grade });
+				ctx.ui.notify(`Reply check grade level: ${grade}.`, "info");
 				return;
 			}
-			const settings = readSettings();
-			const fixModel = selectedFixModel(settings) ?? "off";
-			ctx.ui.notify(
-				[
-					`Reply check: ${settings.enabled ? "on" : "off"}`,
-					`Strictness: ${settings.strictness}`,
-					`Grade level: ${settings.gradeLevel}`,
-					`Fix model: ${fixModel}`,
-					`Lint script: ${settings.lintScript}${existsSync(settings.lintScript) ? "" : " (missing)"}`,
-					`Rules: ${settings.rulesPath}${existsSync(settings.rulesPath) ? "" : " (missing)"}`,
-					`Log: ${LOG_PATH}`,
-				].join("\n"),
-				"info",
-			);
+			if (command === "language" || command === "lang") {
+				const language = parts.slice(1).join(" ").trim();
+				if (!language) {
+					await pickLanguage(ctx);
+					return;
+				}
+				saveSettings({ language: language.slice(0, 40) });
+				ctx.ui.notify(`Reply language: ${language.slice(0, 40)}.`, "info");
+				return;
+			}
+			ctx.ui.notify(`Unknown /reply-gate option: ${parts[0]}.`, "warning");
+			await runMenu(ctx);
 		},
 	});
 }

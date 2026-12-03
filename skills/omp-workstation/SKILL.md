@@ -63,7 +63,7 @@ The public package ships with no account bindings. `/workstation-export` can cop
 - `/account` adds, edits, deletes, and switches accounts. `/account add litellm` adds LiteLLM with its first available model. It shows credits, plan usage, reset times, and login state.
 - The status line shows the model, total account credit left, session spend, and account. All windows read one shared OpenRouter credits cache for the amount left.
 - A spent Claude plan opens a prompt to wait, switch account, or use OpenRouter. The prompt runs outside OMP's 30 second handler cap.
-- The reply gate checks replies against `RULES.md` on every account. `/reply-gate strictness` sets how much blocks. `/reply-gate grade` sets the reading ceiling.
+- The reply gate checks replies against `RULES.md` on every account. `/reply-gate` opens a menu for on/off, grade, language, and strictness. `/reply-gate grade` sets the reading ceiling. `/reply-gate language` sets the reply language. `/reply-gate strictness` sets how much blocks.
 - `config.yml` uses the fullscreen screen mode, so terminal `Cmd+K` cannot desync the inline transcript.
 
 ## Files
