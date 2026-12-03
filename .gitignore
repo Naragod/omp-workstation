@@ -1,0 +1,6 @@
+node_modules/
+*.tgz
+.DS_Store
+skills/*
+!skills/omp-workstation/
+!skills/omp-workstation/SKILL.md

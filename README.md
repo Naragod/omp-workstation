@@ -1,0 +1,70 @@
+# OMP Workstation
+
+Account switching, a usage-aware status line, a reply gate, and one-step setup for OMP.
+
+## Install
+
+```sh
+omp plugin install omp-workstation
+```
+
+Restart OMP. The first session asks to apply the packaged settings. It writes `config.yml`, `account-switcher.json`, `reply-gate.json`, and `mcp.json` into `~/.omp/agent`. It backs up each file first. Restart OMP after it applies them.
+
+For a local checkout:
+
+```sh
+omp plugin link /path/to/omp-workstation
+```
+
+Run `/workstation-setup` in OMP to apply the packaged settings.
+
+## What it adds
+
+- `/account` switches OpenRouter, Personal, and Work. It shows credits, plan usage, reset times, and login state.
+- The status line shows the model, total account credit left, session spend, and account. All windows read one shared OpenRouter credits cache for the amount left.
+- A spent Claude plan opens a prompt to wait, switch account, or use OpenRouter. The prompt runs outside OMP's 30 second handler cap.
+- The reply gate checks replies against `RULES.md`.
+- `config.yml` uses fullscreen screen mode, so terminal `Cmd+K` cannot desync the inline transcript.
+
+## Move your setup
+
+Run `/workstation-export` on the old Mac. It saves the four settings files into `templates/`. It copies managed skills into `skills/`. It writes `~/Desktop/omp-workstation-<version>.tgz`.
+
+Add `--with-logins` for a separate `~/Desktop/omp-workstation-logins.json`. Keep that file secret. Delete it after import.
+
+Publish the tarball, then install it on the new Mac:
+
+```sh
+npm publish ~/Desktop/omp-workstation-<version>.tgz
+omp plugin install omp-workstation
+```
+
+For a local move, copy the package folder to the new Mac, then run:
+
+```sh
+omp plugin install /path/to/omp-workstation
+```
+
+Keep that folder in place. OMP links to it.
+
+Restart OMP and accept the settings prompt. Then run `omp auth import ~/Desktop/omp-workstation-logins.json`, or log in again:
+
+```sh
+omp login anthropic
+omp login openrouter
+```
+
+## Privacy
+
+This package ships with no account bindings or personal paths. `/workstation-export` can copy your own settings and managed skills into the package. Review `templates/` and `skills/` before you publish.
+
+## Develop
+
+```sh
+bun test tests
+node scripts/check-privacy.mjs
+```
+
+## License
+
+MIT

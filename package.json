@@ -1,0 +1,55 @@
+{
+  "name": "omp-workstation",
+  "version": "1.0.0",
+  "description": "Account switching, a usage-aware status line, a reply gate, and one-step setup for OMP",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "omp",
+    "omp-package",
+    "omp-plugin",
+    "omp-extension",
+    "oh-my-pi",
+    "pi-package",
+    "status-line",
+    "account-switching",
+    "reply-gate"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Naragod/omp-workstation.git"
+  },
+  "homepage": "https://github.com/Naragod/omp-workstation#readme",
+  "bugs": {
+    "url": "https://github.com/Naragod/omp-workstation/issues"
+  },
+  "files": [
+    "account-switcher.ts",
+    "account-usage.ts",
+    "claude-usage.ts",
+    "footer.ts",
+    "openrouter-credits.ts",
+    "reply-gate.ts",
+    "reply_rules.py",
+    "RULES.md",
+    "setup.ts",
+    "subagent-usage.ts",
+    "skills",
+    "templates",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "bun test tests",
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "prepublishOnly": "bun test tests && node scripts/check-privacy.mjs"
+  },
+  "omp": {
+    "extensions": [
+      "./reply-gate.ts",
+      "./account-switcher.ts",
+      "./footer.ts",
+      "./setup.ts"
+    ]
+  }
+}

@@ -1,0 +1,196 @@
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+
+// `/workstation-setup` applies the settings this package ships. The first OMP
+// session after a package install offers to apply them. `/workstation-export`
+// saves this Mac's settings into the package and packs it for another Mac.
+
+const AGENT_DIR = join(homedir(), ".omp", "agent");
+const KIT_DIR = import.meta.dir;
+const MARKER_PATH = join(AGENT_DIR, ".workstation-kit-setup");
+const PROMPT_PATH = join(AGENT_DIR, ".workstation-kit-prompted");
+const TEMPLATE_FILES = ["config.yml", "account-switcher.json", "reply-gate.json", "mcp.json"] as const;
+
+type McpServer = {
+	command?: string;
+	args?: string[];
+};
+
+type McpConfig = {
+	mcpServers?: Record<string, McpServer>;
+};
+
+function timestamp(): string {
+	return new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "").replace("T", "-");
+}
+
+function backup(path: string, stamp: string): void {
+	if (!existsSync(path)) return;
+	copyFileSync(path, `${path}.bak-${stamp}`);
+}
+
+export function tokenizePaths(contents: string, kitDir: string, home: string): string {
+	const kitDirs = [
+		kitDir,
+		join(home, ".omp", "agent", "kits", "omp-workstation"),
+		join(home, ".omp", "plugins", "node_modules", "omp-workstation"),
+	];
+	let tokenized = contents;
+	for (const dir of kitDirs) tokenized = tokenized.replaceAll(dir, "@KIT@");
+	return tokenized.replaceAll(home, "@HOME@");
+}
+
+function rewriteMcp(raw: string): string {
+	const config = JSON.parse(raw) as McpConfig;
+	const node = Bun.which("node");
+	for (const server of Object.values(config.mcpServers ?? {})) {
+		const command = server.command ?? "";
+		if (!node || !command.endsWith("/node") || existsSync(command)) continue;
+		const npm = join(dirname(node), "npm");
+		const rootResult = Bun.spawnSync([npm, "root", "-g"]);
+		if (rootResult.exitCode !== 0) continue;
+		const root = rootResult.stdout.toString().trim();
+		server.command = node;
+		server.args = (server.args ?? []).map(arg => {
+			const match = /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)(\/.*)?$/.exec(arg);
+			if (!match) return arg;
+			const pkg = match[1];
+			if (!existsSync(join(root, pkg))) Bun.spawnSync([npm, "install", "-g", pkg]);
+			return join(root, pkg) + (match[2] ?? "");
+		});
+	}
+	return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+export function applyTemplates(
+	agentDir = AGENT_DIR,
+	kitDir = KIT_DIR,
+	home = homedir(),
+): string[] {
+	mkdirSync(agentDir, { recursive: true });
+	const stamp = timestamp();
+	const written: string[] = [];
+	for (const name of TEMPLATE_FILES) {
+		const source = join(kitDir, "templates", name);
+		if (!existsSync(source)) continue;
+		const target = join(agentDir, name);
+		let contents = readFileSync(source, "utf8")
+			.replaceAll("@KIT@", kitDir)
+			.replaceAll("@HOME@", home);
+		if (name === "mcp.json") contents = rewriteMcp(contents);
+		backup(target, stamp);
+		writeFileSync(target, contents);
+		written.push(target);
+	}
+	writeFileSync(join(agentDir, ".workstation-kit-setup"), `${stamp}\n`);
+	return written;
+}
+
+export function saveTemplates(
+	agentDir = AGENT_DIR,
+	kitDir = KIT_DIR,
+	home = homedir(),
+): string[] {
+	const templateDir = join(kitDir, "templates");
+	mkdirSync(templateDir, { recursive: true });
+	const saved: string[] = [];
+	for (const name of TEMPLATE_FILES) {
+		const source = join(agentDir, name);
+		if (!existsSync(source)) continue;
+		const contents = tokenizePaths(readFileSync(source, "utf8"), kitDir, home);
+		writeFileSync(join(templateDir, name), contents);
+		saved.push(name);
+	}
+	return saved;
+}
+
+export function copyManagedSkills(
+	agentDir = AGENT_DIR,
+	kitDir = KIT_DIR,
+): string[] {
+	const managedDir = join(agentDir, "managed-skills");
+	if (!existsSync(managedDir)) return [];
+	const skillsDir = join(kitDir, "skills");
+	mkdirSync(skillsDir, { recursive: true });
+	const copied: string[] = [];
+	for (const entry of readdirSync(managedDir, { withFileTypes: true })) {
+		if (!entry.isDirectory() || entry.name === "omp-workstation") continue;
+		cpSync(join(managedDir, entry.name), join(skillsDir, entry.name), { recursive: true });
+		copied.push(entry.name);
+	}
+	return copied;
+}
+
+async function runExport(pi: ExtensionAPI, ctx: ExtensionContext, args: string): Promise<void> {
+	const withLogins = args.trim().split(/\s+/).includes("--with-logins");
+	saveTemplates();
+	copyManagedSkills();
+	const desktop = join(homedir(), "Desktop");
+	mkdirSync(desktop, { recursive: true });
+	const npm = Bun.which("npm");
+	if (!npm) {
+		ctx.ui.notify("npm is missing. Install Node, then run /workstation-export again.", "error");
+		return;
+	}
+	const result = await pi.exec(npm, ["pack", "--json", "--pack-destination", desktop], { cwd: KIT_DIR });
+	if (result.code !== 0) {
+		ctx.ui.notify(`Package failed: ${result.stderr.trim() || result.stdout.trim()}`, "error");
+		return;
+	}
+	let archive: string;
+	try {
+		const packed = JSON.parse(result.stdout) as { filename?: string }[];
+		const filename = packed[0]?.filename;
+		if (!filename) throw new Error("npm pack returned no filename");
+		archive = join(desktop, filename);
+	} catch {
+		ctx.ui.notify(`Package failed: ${result.stdout.trim() || "npm pack returned no filename"}`, "error");
+		return;
+	}
+	let message = `Packed ${archive}. Publish it with: npm publish ${archive}. Then install it with: omp plugin install omp-workstation.`;
+	if (withLogins) {
+		const logins = await pi.exec("omp", ["auth", "export"]);
+		if (logins.code !== 0) {
+			ctx.ui.notify(`Packed ${archive}, but login export failed: ${logins.stderr.trim()}`, "error");
+			return;
+		}
+		const loginPath = join(desktop, "omp-workstation-logins.json");
+		writeFileSync(loginPath, logins.stdout, { mode: 0o600 });
+		message += `. Logins saved to ${loginPath}. Keep that file secret and delete it after import.`;
+	}
+	ctx.ui.notify(message, "info");
+}
+
+const CONFIRM_TEXT =
+	"This replaces config.yml, account-switcher.json, reply-gate.json, and mcp.json. Each existing file is backed up first.";
+
+export default function setupExtension(pi: ExtensionAPI) {
+	pi.registerCommand("workstation-setup", {
+		description: "Apply the workstation kit's settings to this OMP install",
+		handler: async (_args, ctx) => {
+			const approved = await ctx.ui.confirm("Apply workstation settings?", CONFIRM_TEXT);
+			if (!approved) return;
+			const written = applyTemplates();
+			ctx.ui.notify(`Applied ${written.length} settings files. Restart OMP to load them.`, "info");
+		},
+	});
+
+	pi.registerCommand("workstation-export", {
+		description: "Pack this OMP setup as a plugin in ~/Desktop. Add --with-logins for a separate login file.",
+		handler: async (args, ctx) => {
+			await runExport(pi, ctx, args);
+		},
+	});
+
+	pi.on("session_start", async (_event, ctx) => {
+		if (!ctx.hasUI || existsSync(MARKER_PATH) || existsSync(PROMPT_PATH)) return;
+		mkdirSync(AGENT_DIR, { recursive: true });
+		writeFileSync(PROMPT_PATH, `${timestamp()}\n`);
+		const approved = await ctx.ui.confirm("Apply workstation settings?", CONFIRM_TEXT);
+		if (!approved) return;
+		const written = applyTemplates();
+		ctx.ui.notify(`Applied ${written.length} settings files. Restart OMP to load them.`, "info");
+	});
+}

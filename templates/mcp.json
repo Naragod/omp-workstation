@@ -1,0 +1,14 @@
+{
+	"$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",
+	"mcpServers": {
+		"codegraph": {
+			"type": "stdio",
+			"command": "@HOME@/.nvm/versions/node/v24.11.0/bin/node",
+			"args": [
+				"@HOME@/.nvm/versions/node/v24.11.0/lib/node_modules/@colbymchenry/codegraph/npm-shim.js",
+				"serve",
+				"--mcp"
+			]
+		}
+	}
+}

@@ -1,0 +1,11 @@
+{
+  "activeAccount": "openrouter",
+  "showOldModels": false,
+  "allowExternalFixSpend": false,
+  "defaultModels": {},
+  "replyFixModels": {
+    "openrouter": "openrouter/qwen/qwen3.7-flash",
+    "personal": "anthropic/claude-haiku-5-5",
+    "work": "anthropic/claude-haiku-5-5"
+  }
+}

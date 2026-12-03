@@ -1,0 +1,39 @@
+setupVersion: 3
+modelRoles: {}
+update:
+  auto: true
+tui:
+  tight: true
+  screen: fullscreen
+display:
+  toolActivity: hidden
+  showTokenUsage: false
+  showTurnTime: true
+  advisorCollapsedLines: 1
+hideThinkingBlock: true
+steeringMode: one-at-a-time
+followUpMode: one-at-a-time
+interruptMode: wait
+memory:
+  backend: sharpshooter
+autolearn:
+  enabled: true
+  autoContinue: true
+bash:
+  allowCompoundCommands: true
+statusLine:
+  preset: custom
+  leftSegments:
+    - git
+  rightSegments:
+    - context_pct
+    - status
+  separator: powerline-thin
+  contextLine: embedded
+  showHookStatus: false
+  compactThinkingLevel: false
+  sessionAccent: false
+extensionRenderers:
+  assistantText: true
+mcp:
+  evalNamespaces: true
