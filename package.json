@@ -54,5 +54,10 @@
       "./footer.ts",
       "./setup.ts"
     ]
+  },
+  "dependencies": {
+    "@oh-my-pi/pi-ai": "^19.4.2",
+    "@oh-my-pi/pi-coding-agent": "^19.4.2",
+    "@oh-my-pi/pi-utils": "^19.4.2"
   }
 }

@@ -1,5 +1,4 @@
-import { resolveCredentialIdentityKey } from "@oh-my-pi/pi-ai/auth-storage";
-import { matchesUsageLimitText, type Model, type UsageReport } from "@oh-my-pi/pi-ai";
+import { matchesUsageLimitText, resolveCredentialIdentityKey, type Model, type UsageReport } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { claudeAccountUsage, type ClaudeAccountUsage, type OpenRouterCredits } from "./account-usage";
 import { claudeHeadroom, claudeHeadroomFromHistory, type ClaudeHeadroom } from "./claude-usage";
