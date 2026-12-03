@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
@@ -106,21 +106,79 @@ export function saveTemplates(
 	return saved;
 }
 
-export function copyManagedSkills(
-	agentDir = AGENT_DIR,
-	kitDir = KIT_DIR,
-): string[] {
-	const managedDir = join(agentDir, "managed-skills");
-	if (!existsSync(managedDir)) return [];
-	const skillsDir = join(kitDir, "skills");
-	mkdirSync(skillsDir, { recursive: true });
+function copySkillDirs(sourceDir: string, targetDir: string, skip: ReadonlySet<string>): string[] {
+	if (!existsSync(sourceDir)) return [];
 	const copied: string[] = [];
-	for (const entry of readdirSync(managedDir, { withFileTypes: true })) {
-		if (!entry.isDirectory() || entry.name === "omp-workstation") continue;
-		cpSync(join(managedDir, entry.name), join(skillsDir, entry.name), { recursive: true });
+	for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
+		if (!entry.isDirectory() || skip.has(entry.name)) continue;
+		const source = join(sourceDir, entry.name);
+		if (!existsSync(join(source, "SKILL.md"))) continue;
+		const target = join(targetDir, entry.name);
+		rmSync(target, { recursive: true, force: true });
+		cpSync(source, target, { recursive: true });
 		copied.push(entry.name);
 	}
 	return copied;
+}
+
+export function copyManagedSkills(
+	agentDir = AGENT_DIR,
+	kitDir = KIT_DIR,
+	home = homedir(),
+): string[] {
+	const skillsDir = join(kitDir, "skills");
+	mkdirSync(skillsDir, { recursive: true });
+	const manifestPath = join(skillsDir, "exported-skills.json");
+	let previous: string[] = [];
+	try {
+		previous = JSON.parse(readFileSync(manifestPath, "utf8")) as string[];
+	} catch {
+		// First export.
+	}
+	const claudeHome = process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
+	const sources = [
+		join(agentDir, "managed-skills"),
+		join(claudeHome, "skills"),
+		join(agentDir, "skills"),
+	];
+	const skip = new Set(["omp-workstation"]);
+	const copied: string[] = [];
+	for (const source of sources) {
+		for (const name of copySkillDirs(source, skillsDir, skip)) {
+			if (!copied.includes(name)) copied.push(name);
+		}
+	}
+	for (const name of previous) {
+		if (copied.includes(name) || skip.has(name)) continue;
+		rmSync(join(skillsDir, name), { recursive: true, force: true });
+	}
+	writeFileSync(manifestPath, `${JSON.stringify(copied, null, 2)}\n`);
+	return copied;
+}
+
+export function installSkills(
+	agentDir = AGENT_DIR,
+	kitDir = KIT_DIR,
+): string[] {
+	const skillsDir = join(kitDir, "skills");
+	if (!existsSync(skillsDir)) return [];
+	const targetDir = join(agentDir, "skills");
+	mkdirSync(targetDir, { recursive: true });
+	const stamp = timestamp();
+	const installed: string[] = [];
+	for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
+		if (!entry.isDirectory() || entry.name === "omp-workstation") continue;
+		const source = join(skillsDir, entry.name);
+		if (!existsSync(join(source, "SKILL.md"))) continue;
+		const target = join(targetDir, entry.name);
+		if (existsSync(target)) {
+			cpSync(target, `${target}.bak-${stamp}`, { recursive: true });
+			rmSync(target, { recursive: true, force: true });
+		}
+		cpSync(source, target, { recursive: true });
+		installed.push(entry.name);
+	}
+	return installed;
 }
 
 async function runExport(pi: ExtensionAPI, ctx: ExtensionContext, args: string): Promise<void> {
@@ -163,8 +221,14 @@ async function runExport(pi: ExtensionAPI, ctx: ExtensionContext, args: string):
 	ctx.ui.notify(message, "info");
 }
 
+function applyKit(): { settings: number; skills: number } {
+	const written = applyTemplates();
+	const skills = installSkills();
+	return { settings: written.length, skills: skills.length };
+}
+
 const CONFIRM_TEXT =
-	"This replaces config.yml, account-switcher.json, reply-gate.json, and mcp.json. Each existing file is backed up first.";
+	"This replaces config.yml, account-switcher.json, reply-gate.json, and mcp.json. It installs the kit's skills into ~/.omp/agent/skills. Each existing file is backed up first.";
 
 export default function setupExtension(pi: ExtensionAPI) {
 	pi.registerCommand("workstation-setup", {
@@ -172,8 +236,11 @@ export default function setupExtension(pi: ExtensionAPI) {
 		handler: async (_args, ctx) => {
 			const approved = await ctx.ui.confirm("Apply workstation settings?", CONFIRM_TEXT);
 			if (!approved) return;
-			const written = applyTemplates();
-			ctx.ui.notify(`Applied ${written.length} settings files. Restart OMP to load them.`, "info");
+			const applied = applyKit();
+			ctx.ui.notify(
+				`Applied ${applied.settings} settings files and ${applied.skills} skills. Restart OMP to load them.`,
+				"info",
+			);
 		},
 	});
 
@@ -190,7 +257,10 @@ export default function setupExtension(pi: ExtensionAPI) {
 		writeFileSync(PROMPT_PATH, `${timestamp()}\n`);
 		const approved = await ctx.ui.confirm("Apply workstation settings?", CONFIRM_TEXT);
 		if (!approved) return;
-		const written = applyTemplates();
-		ctx.ui.notify(`Applied ${written.length} settings files. Restart OMP to load them.`, "info");
+		const applied = applyKit();
+		ctx.ui.notify(
+			`Applied ${applied.settings} settings files and ${applied.skills} skills. Restart OMP to load them.`,
+			"info",
+		);
 	});
 }

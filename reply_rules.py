@@ -10,6 +10,7 @@ CLI: lint a draft before it reaches the screen.
 
     python3 ~/.omp/agent/reply_rules.py draft.md
     cat draft.md | python3 ~/.omp/agent/reply_rules.py
+    python3 ~/.omp/agent/reply_rules.py --grade 8 --strictness strict draft.md
 
 Exit 0 and prints OK when the draft passes (warn lines may follow). Exit 1 and
 prints each block otherwise. `--list` prints the contract for `reply-rules.sh`.
@@ -250,13 +251,13 @@ def sentence_stats(prose):
     return counts, overlong
 
 
-def measured_blocks(prose):
+def measured_blocks(prose, grade_ceiling):
     """The block tier's numbers: the reading grade and the sentence caps."""
     lines = []
     grade = reading_grade(prose)
-    if grade is not None and grade > MAX_GRADE:
+    if grade is not None and grade > grade_ceiling:
         lines.append(
-            f"Reading grade {grade:.1f}, and the ceiling is {MAX_GRADE:.0f}. "
+            f"Reading grade {grade:.1f}, and the ceiling is {grade_ceiling:.0f}. "
             "Use shorter words and shorter sentences."
         )
     counts, overlong = sentence_stats(prose)
@@ -296,9 +297,9 @@ def pattern_blocks(prose):
     return lines
 
 
-def blocks_for(prose):
+def blocks_for(prose, grade_ceiling):
     """The block tier: every hit is a rewrite."""
-    return measured_blocks(prose) + pattern_blocks(prose)
+    return measured_blocks(prose, grade_ceiling) + pattern_blocks(prose)
 
 
 def warns_for(prose):
@@ -332,21 +333,37 @@ def warns_for(prose):
     return lines
 
 
-def lint(text):
-    """`(blocks, warns)`: every block is a rewrite; a warn is a hint."""
+def lint(text, grade_ceiling=MAX_GRADE, strictness="standard"):
+    """`(blocks, warns)` for the chosen strictness.
+
+    standard: the block tier fails, warnings advise.
+    strict: warnings join the block tier.
+    relaxed: only hard pattern checks block.
+    """
     prose = prose_only(text)
-    return blocks_for(prose), warns_for(prose)
+    if strictness == "relaxed":
+        return pattern_blocks(prose), []
+    blocks = blocks_for(prose, grade_ceiling)
+    warns = warns_for(prose)
+    if strictness == "strict":
+        return blocks + warns, []
+    return blocks, warns
 
 
-def contract():
+def contract(grade_ceiling=MAX_GRADE, strictness="standard"):
     """The terms and caps as one block, for `reply-rules.sh` to print into
     context before a reply is drafted."""
+    strictness_line = {
+        "strict": "STRICTNESS: strict. Every warning below blocks too.",
+        "standard": "STRICTNESS: standard. Only the block tier fails a reply.",
+        "relaxed": "STRICTNESS: relaxed. Grade, sentence caps, and warnings do not block.",
+    }[strictness]
     return "\n".join([
         "BANNED TERMS (each one blocks the reply):",
         "  " + ", ".join(BANNED),
         f"SENTENCE CAPS: average under {MAX_AVG_WORDS} words, "
         f"no single sentence over {MAX_ONE_WORDS}.",
-        f"READING LEVEL: Flesch-Kincaid grade {MAX_GRADE:.0f} max, measured. "
+        f"READING LEVEL: Flesch-Kincaid grade {grade_ceiling:.0f} max, measured. "
         "Short common words. One idea per sentence.",
         "ALSO BLOCKED: an em or en dash; <details>/<summary>/<br>; a tool tag "
         "typed as text; a first line that opens with Sure/Let me/Here's/I'll; "
@@ -356,6 +373,7 @@ def contract():
         "voice; a 'There is' opener; 'the tool' instead of its filename; "
         f"over {MAX_PROSE_LINES} lines of prose; negative framing "
         "(no/not/but/however, a 'So' opener) -> reframe as 'X, rather than Y'.",
+        strictness_line,
         "Code fences, inline code, and ascii diagrams are exempt. A table's "
         "words count toward every rule above.",
     ])
@@ -372,13 +390,39 @@ def read_draft(argv):
         return fh.read()
 
 
+def parse_args(argv):
+    """`--grade N` and `--strictness level` before the draft path."""
+    grade = MAX_GRADE
+    strictness = "standard"
+    rest = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--grade" and index + 1 < len(argv):
+            try:
+                grade = max(1.0, min(16.0, float(argv[index + 1])))
+            except ValueError:
+                pass
+            index += 2
+            continue
+        if arg == "--strictness" and index + 1 < len(argv):
+            candidate = argv[index + 1]
+            if candidate in ("strict", "standard", "relaxed"):
+                strictness = candidate
+            index += 2
+            continue
+        rest.append(arg)
+        index += 1
+    return grade, strictness, rest
+
+
 def main():
-    argv = sys.argv[1:]
+    grade, strictness, argv = parse_args(sys.argv[1:])
     if argv[:1] == ["--list"]:
-        print(contract())
+        print(contract(grade, strictness))
         return 0
 
-    blocks, warns = lint(read_draft(argv))
+    blocks, warns = lint(read_draft(argv), grade, strictness)
     print("\n".join(blocks) if blocks else "OK")
     for warn in warns:
         print("WARN: " + warn)

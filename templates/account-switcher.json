@@ -2,6 +2,26 @@
   "activeAccount": "openrouter",
   "showOldModels": false,
   "allowExternalFixSpend": false,
+  "accounts": [
+    {
+      "name": "openrouter",
+      "label": "OpenRouter",
+      "provider": "openrouter",
+      "defaultModel": "openrouter/amazon/ergo-1.0"
+    },
+    {
+      "name": "personal",
+      "label": "Personal",
+      "provider": "anthropic",
+      "defaultModel": "anthropic/claude-opus-5-5"
+    },
+    {
+      "name": "work",
+      "label": "Work",
+      "provider": "anthropic",
+      "defaultModel": "anthropic/claude-opus-5-5"
+    }
+  ],
   "defaultModels": {},
   "replyFixModels": {
     "openrouter": "openrouter/qwen/qwen3.7-flash",

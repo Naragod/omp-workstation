@@ -3,5 +3,7 @@
   "model": "openrouter/qwen/qwen3.7-flash",
   "lintScript": "@KIT@/reply_rules.py",
   "rulesPath": "@KIT@/RULES.md",
-  "timeoutMs": 15000
+  "timeoutMs": 15000,
+  "strictness": "standard",
+  "gradeLevel": 5
 }

@@ -22,4 +22,22 @@ describe("footer usage", () => {
 			rmSync(home, { recursive: true, force: true });
 		}
 	});
+	test("shows a custom account label", () => {
+		const home = mkdtempSync(join(tmpdir(), "omp-footer-custom-"));
+		try {
+			const result = Bun.spawnSync(["bun", join(import.meta.dir, "footer-custom-fixture.ts")], {
+				env: { ...process.env, HOME: home },
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			expect(result.stderr.toString()).toBe("");
+			expect(result.exitCode).toBe(0);
+			const status = result.stdout.toString();
+			expect(status).toContain("LiteLLM");
+			expect(status).toContain("$0.42 spent");
+			expect(status).not.toContain("OpenRouter");
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	});
 });

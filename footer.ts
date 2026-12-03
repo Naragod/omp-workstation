@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { UsageReport } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import { accountByName, readAccountConfig } from "./accounts";
 import { claudeHeadroom } from "./claude-usage";
 import {
 	readSharedOpenRouterCredits,
@@ -18,15 +16,14 @@ import { readSubagentUsage, subagentSessionPath, type SubagentUsage } from "./su
 // OMP gives extensions one text slot, sorted by key, so this file owns the whole line.
 // The model leads so the gauge's window label (`1M`) reads as that model's context.
 
-type AccountName = "openrouter" | "personal" | "work";
-
 interface ActiveAccount {
-	name: AccountName;
-	/** `/account bind` key, `email:<email>|org:<org>`, for the Claude accounts. */
+	name: string;
+	label: string;
+	provider: string;
+	/** `/account bind` key, `email:<email>|org:<org>`, for Claude accounts. */
 	identityKey?: string;
 }
 
-const ACCOUNT_CONFIG_PATH = join(homedir(), ".omp", "agent", "account-switcher.json");
 const STATUS_KEY = "footer";
 const REFRESH_MS = 5 * 60_000;
 // `account-switcher.ts` emits this after `/account` changes the active account.
@@ -56,25 +53,16 @@ function usageColor(percentLeft: number): number {
 	return RED;
 }
 
-const ACCOUNT_LABELS: Record<AccountName, string> = {
-	openrouter: "OpenRouter",
-	personal: "Personal",
-	work: "Work",
-};
-
 function activeAccount(): ActiveAccount {
-	try {
-		const raw = JSON.parse(readFileSync(ACCOUNT_CONFIG_PATH, "utf8")) as {
-			activeAccount?: string;
-			personalIdentityKey?: string;
-			workIdentityKey?: string;
-		};
-		if (raw.activeAccount === "personal") return { name: "personal", identityKey: raw.personalIdentityKey };
-		if (raw.activeAccount === "work") return { name: "work", identityKey: raw.workIdentityKey };
-	} catch {
-		// No config yet: the switcher's default.
-	}
-	return { name: "openrouter" };
+	const config = readAccountConfig();
+	const account = accountByName(config, config.activeAccount) ?? config.accounts[0];
+	if (!account) return { name: "", label: "No account", provider: "" };
+	return {
+		name: account.name,
+		label: account.label,
+		provider: account.provider,
+		identityKey: account.identityKey,
+	};
 }
 
 function claudeLeftFrom(reports: readonly UsageReport[], identityKey: string, modelId: string): UsageLeft | undefined {
@@ -144,7 +132,7 @@ export default function footerExtension(pi: ExtensionAPI) {
 			const name = (model?.name ?? model?.id ?? "no model").replace(/^Claude /, "");
 			const thinking = pi.getThinkingLevel();
 			const usage =
-				account.name === "openrouter"
+				account.provider === "openrouter"
 					? openRouter
 						? openRouterLeftFrom(openRouter)
 						: undefined
@@ -158,7 +146,7 @@ export default function footerExtension(pi: ExtensionAPI) {
 			// Left is the account-wide total. Spent is this session's own cost.
 			if (!isPlan) parts.push(`$${ctx.sessionManager.getUsageStatistics().cost.toFixed(2)} spent`);
 			if (isPlan && !usage) parts.push("plan");
-			parts.push(paint(BLUE, ACCOUNT_LABELS[account.name]));
+			parts.push(paint(BLUE, account.label));
 		}
 		try {
 			ctx.ui.setStatus(STATUS_KEY, parts.join(" · "));
@@ -202,10 +190,11 @@ export default function footerExtension(pi: ExtensionAPI) {
 		const generation = lifecycle;
 		render();
 		try {
-			if (activeAccount().name === "openrouter") {
+			const account = activeAccount();
+			if (account.provider === "openrouter") {
 				const key = await ctx.modelRegistry.getApiKeyForProvider("openrouter");
 				if (key) openRouter = await sharedOpenRouterCredits(key);
-			} else {
+			} else if (account.provider === "anthropic") {
 				const reports = await ctx.modelRegistry.authStorage.usage.reports({ provider: "anthropic" });
 				if (reports?.length) claudeReports = reports;
 			}

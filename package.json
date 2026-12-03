@@ -24,6 +24,7 @@
     "url": "https://github.com/Naragod/omp-workstation/issues"
   },
   "files": [
+    "accounts.ts",
     "account-switcher.ts",
     "account-usage.ts",
     "claude-usage.ts",

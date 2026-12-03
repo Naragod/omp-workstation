@@ -13,7 +13,7 @@ This package holds the whole OMP setup. Code, settings, and skills live in the p
 omp plugin install omp-workstation
 ```
 
-Restart OMP. The first session asks to apply the packaged settings. It writes `config.yml`, `account-switcher.json`, `reply-gate.json`, and `mcp.json` into `~/.omp/agent`. It backs up each file first. Restart OMP after it applies them.
+Restart OMP. The first session asks to apply the packaged settings and skills. It writes `config.yml`, `account-switcher.json`, `reply-gate.json`, and `mcp.json` into `~/.omp/agent`. It copies the kit's skills into `~/.omp/agent/skills`. It backs up each file first. Restart OMP after it applies them.
 
 For a local checkout:
 
@@ -25,7 +25,7 @@ Run `/workstation-setup` in OMP to apply the packaged settings.
 
 ## Move to another workstation
 
-On the old Mac, run `/workstation-export`. It saves the four settings files into `templates/`. It copies managed skills into `skills/`. It writes `~/Desktop/omp-workstation-<version>.tgz`.
+On the old Mac, run `/workstation-export`. It saves the four settings files into `templates/`. It copies your OMP skills, Claude skills, and managed skills into `skills/`. It writes `~/Desktop/omp-workstation-<version>.tgz`.
 
 Add `--with-logins` for a separate `~/Desktop/omp-workstation-logins.json`. Keep that file secret. Delete it after import.
 
@@ -56,23 +56,24 @@ omp login openrouter
 
 The saved account bindings match by email and org.
 
-The public package ships with no account bindings. `/workstation-export` can copy your own settings and managed skills into the package. Review `templates/` and `skills/` before you publish.
+The public package ships with no account bindings. `/workstation-export` can copy your own settings and skills into the package. Review `templates/` and `skills/` before you publish.
 
 ## What it sets
 
-- `/account` switches OpenRouter, Personal, and Work. It shows credits, plan usage, reset times, and login state.
+- `/account` adds, edits, deletes, and switches accounts. `/account add litellm` adds LiteLLM with its first available model. It shows credits, plan usage, reset times, and login state.
 - The status line shows the model, total account credit left, session spend, and account. All windows read one shared OpenRouter credits cache for the amount left.
 - A spent Claude plan opens a prompt to wait, switch account, or use OpenRouter. The prompt runs outside OMP's 30 second handler cap.
-- The reply gate checks replies against `RULES.md`.
+- The reply gate checks replies against `RULES.md` on every account. `/reply-gate strictness` sets how much blocks. `/reply-gate grade` sets the reading ceiling.
 - `config.yml` uses the fullscreen screen mode, so terminal `Cmd+K` cannot desync the inline transcript.
 
 ## Files
 
+- `accounts.ts`: the shared account list, read and written by `/account`, the footer, and the reply gate.
 - `account-switcher.ts`: `/account`, the limit prompt, and session account holds.
 - `footer.ts`: the status line text.
 - `openrouter-credits.ts`: the shared credits cache.
 - `account-usage.ts` and `claude-usage.ts`: usage reads shared by `/account`, the prompt, and the footer.
 - `reply-gate.ts`, `reply_rules.py`, `RULES.md`: the reply gate.
-- `setup.ts`: `/workstation-setup`, `/workstation-export`, and the first-run settings prompt.
+- `setup.ts`: `/workstation-setup`, `/workstation-export`, the first-run settings prompt, and skill import.
 - `templates/`: the settings each workstation receives.
 - `skills/`: the skills each workstation receives.
