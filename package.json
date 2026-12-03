@@ -36,6 +36,8 @@
     "subagent-usage.ts",
     "skills",
     "templates",
+    "scripts/check-privacy.mjs",
+    "tests",
     "README.md",
     "LICENSE"
   ],
