@@ -29,12 +29,15 @@ On the old Mac, run `/workstation-export`. It saves the four settings files into
 
 Add `--with-logins` for a separate `~/Desktop/omp-workstation-logins.json`. Keep that file secret. Delete it after import.
 
-To move through npm, publish the tarball, then install it on the new Mac:
+To move through npm, publish from the package folder, then install it on the new Mac:
 
 ```sh
-npm publish ~/Desktop/omp-workstation-<version>.tgz
+cd /path/to/omp-workstation
+npm publish --access public
 omp plugin install omp-workstation
 ```
+
+`npm publish` runs the tests and the privacy check first.
 
 For a local move, copy the package folder to the new Mac, then run:
 

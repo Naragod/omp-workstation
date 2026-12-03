@@ -149,7 +149,7 @@ async function runExport(pi: ExtensionAPI, ctx: ExtensionContext, args: string):
 		ctx.ui.notify(`Package failed: ${result.stdout.trim() || "npm pack returned no filename"}`, "error");
 		return;
 	}
-	let message = `Packed ${archive}. Publish it with: npm publish ${archive}. Then install it with: omp plugin install omp-workstation.`;
+	let message = `Packed ${archive}. To publish, run npm publish --access public in ${KIT_DIR}. Then install it with: omp plugin install omp-workstation.`;
 	if (withLogins) {
 		const logins = await pi.exec("omp", ["auth", "export"]);
 		if (logins.code !== 0) {
