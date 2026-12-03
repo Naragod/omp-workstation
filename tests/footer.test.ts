@@ -40,4 +40,26 @@ describe("footer usage", () => {
 			rmSync(home, { recursive: true, force: true });
 		}
 	});
+	test("refreshes credits after a turn even when the cache is fresh", () => {
+		const home = mkdtempSync(join(tmpdir(), "omp-footer-refresh-"));
+		try {
+			const result = Bun.spawnSync(["bun", join(import.meta.dir, "footer-refresh-fixture.ts")], {
+				env: { ...process.env, HOME: home },
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+			expect(result.stderr.toString()).toBe("");
+			expect(result.exitCode).toBe(0);
+			const { before, after, fetchCalls } = JSON.parse(result.stdout.toString()) as {
+				before: string;
+				after: string;
+				fetchCalls: number;
+			};
+			expect(before).toContain("$1.00 left");
+			expect(after).toContain("$75.00 left");
+			expect(fetchCalls).toBe(1);
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	});
 });

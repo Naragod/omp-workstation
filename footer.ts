@@ -25,7 +25,7 @@ interface ActiveAccount {
 }
 
 const STATUS_KEY = "footer";
-const REFRESH_MS = 5 * 60_000;
+const REFRESH_MS = 30_000;
 // `account-switcher.ts` emits this after `/account` changes the active account.
 const ACCOUNT_CHANGED = "account-switcher:changed";
 
@@ -184,7 +184,7 @@ export default function footerExtension(pi: ExtensionAPI) {
 		render();
 	};
 
-	const refresh = async () => {
+	const refresh = async (force = false) => {
 		const ctx = latestCtx;
 		if (!ctx || !isMain) return;
 		const generation = lifecycle;
@@ -193,7 +193,7 @@ export default function footerExtension(pi: ExtensionAPI) {
 			const account = activeAccount();
 			if (account.provider === "openrouter") {
 				const key = await ctx.modelRegistry.getApiKeyForProvider("openrouter");
-				if (key) openRouter = await sharedOpenRouterCredits(key);
+				if (key) openRouter = await sharedOpenRouterCredits(key, 8_000, { force });
 			} else if (account.provider === "anthropic") {
 				const reports = await ctx.modelRegistry.authStorage.usage.reports({ provider: "anthropic" });
 				if (reports?.length) claudeReports = reports;
@@ -214,12 +214,12 @@ export default function footerExtension(pi: ExtensionAPI) {
 		const providerChanged = key?.split("/")[0] !== lastModelKey?.split("/")[0];
 		lastModelKey = key;
 		lastThinking = thinking;
-		if (providerChanged) void refresh();
+		if (providerChanged) void refresh(true);
 		render();
 	};
 
 	pi.events.on(ACCOUNT_CHANGED, () => {
-		if (isMain) void refresh();
+		if (isMain) void refresh(true);
 	});
 
 	pi.on("session_start", (_event, ctx) => {
@@ -245,6 +245,7 @@ export default function footerExtension(pi: ExtensionAPI) {
 	pi.on("turn_start", (_event, ctx) => {
 		if (!isMain) return;
 		latestCtx = ctx;
+		void refresh();
 		render();
 	});
 
@@ -257,7 +258,7 @@ export default function footerExtension(pi: ExtensionAPI) {
 	pi.on("agent_end", (_event, ctx) => {
 		if (!isMain) return;
 		latestCtx = ctx;
-		void refresh();
+		void refresh(true);
 	});
 
 

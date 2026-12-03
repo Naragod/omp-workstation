@@ -106,17 +106,37 @@ export function saveTemplates(
 	return saved;
 }
 
-function copySkillDirs(sourceDir: string, targetDir: string, skip: ReadonlySet<string>): string[] {
+function claudeSkillsDir(home: string): string {
+	const configured = process.env.CLAUDE_CONFIG_DIR?.trim();
+	if (!configured) return join(home, ".claude", "skills");
+	const claudeHome = configured.startsWith("~/") ? join(home, configured.slice(2)) : configured;
+	return join(claudeHome, "skills");
+}
+
+type CopySkillOptions = {
+	backup?: boolean;
+	stamp?: string;
+};
+
+function copySkillDirs(
+	sourceDir: string,
+	targetDir: string,
+	skip: ReadonlySet<string>,
+	options: CopySkillOptions = {},
+): string[] {
 	if (!existsSync(sourceDir)) return [];
 	const copied: string[] = [];
-	for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
-		if (!entry.isDirectory() || skip.has(entry.name)) continue;
-		const source = join(sourceDir, entry.name);
+	for (const name of readdirSync(sourceDir)) {
+		if (skip.has(name)) continue;
+		const source = join(sourceDir, name);
 		if (!existsSync(join(source, "SKILL.md"))) continue;
-		const target = join(targetDir, entry.name);
+		const target = join(targetDir, name);
+		if (options.backup && existsSync(target)) {
+			cpSync(target, `${target}.bak-${options.stamp}`, { recursive: true, dereference: true });
+		}
 		rmSync(target, { recursive: true, force: true });
-		cpSync(source, target, { recursive: true });
-		copied.push(entry.name);
+		cpSync(source, target, { recursive: true, dereference: true });
+		copied.push(name);
 	}
 	return copied;
 }
@@ -135,10 +155,9 @@ export function copyManagedSkills(
 	} catch {
 		// First export.
 	}
-	const claudeHome = process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
 	const sources = [
 		join(agentDir, "managed-skills"),
-		join(claudeHome, "skills"),
+		claudeSkillsDir(home),
 		join(agentDir, "skills"),
 	];
 	const skip = new Set(["omp-workstation"]);
@@ -164,21 +183,22 @@ export function installSkills(
 	if (!existsSync(skillsDir)) return [];
 	const targetDir = join(agentDir, "skills");
 	mkdirSync(targetDir, { recursive: true });
-	const stamp = timestamp();
-	const installed: string[] = [];
-	for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
-		if (!entry.isDirectory() || entry.name === "omp-workstation") continue;
-		const source = join(skillsDir, entry.name);
-		if (!existsSync(join(source, "SKILL.md"))) continue;
-		const target = join(targetDir, entry.name);
-		if (existsSync(target)) {
-			cpSync(target, `${target}.bak-${stamp}`, { recursive: true });
-			rmSync(target, { recursive: true, force: true });
-		}
-		cpSync(source, target, { recursive: true });
-		installed.push(entry.name);
-	}
-	return installed;
+	return copySkillDirs(skillsDir, targetDir, new Set(["omp-workstation"]), {
+		backup: true,
+		stamp: timestamp(),
+	});
+}
+
+export function importClaudeSkills(
+	agentDir = AGENT_DIR,
+	home = homedir(),
+): string[] {
+	const targetDir = join(agentDir, "skills");
+	mkdirSync(targetDir, { recursive: true });
+	return copySkillDirs(claudeSkillsDir(home), targetDir, new Set(["omp-workstation"]), {
+		backup: true,
+		stamp: timestamp(),
+	});
 }
 
 async function runExport(pi: ExtensionAPI, ctx: ExtensionContext, args: string): Promise<void> {
@@ -221,14 +241,16 @@ async function runExport(pi: ExtensionAPI, ctx: ExtensionContext, args: string):
 	ctx.ui.notify(message, "info");
 }
 
-function applyKit(): { settings: number; skills: number } {
+function applyKit(): { settings: number; skills: number; claudeSkills: number } {
 	const written = applyTemplates();
-	const skills = installSkills();
-	return { settings: written.length, skills: skills.length };
+	const claudeSkills = importClaudeSkills();
+	const kitSkills = installSkills();
+	const skills = new Set([...claudeSkills, ...kitSkills]).size;
+	return { settings: written.length, skills, claudeSkills: claudeSkills.length };
 }
 
 const CONFIRM_TEXT =
-	"This replaces config.yml, account-switcher.json, reply-gate.json, and mcp.json. It installs the kit's skills into ~/.omp/agent/skills. Each existing file is backed up first.";
+	"This replaces config.yml, account-switcher.json, reply-gate.json, and mcp.json. It installs the kit's skills and your Claude Code skills into ~/.omp/agent/skills. Each existing file is backed up first.";
 
 export default function setupExtension(pi: ExtensionAPI) {
 	pi.registerCommand("workstation-setup", {
@@ -238,7 +260,7 @@ export default function setupExtension(pi: ExtensionAPI) {
 			if (!approved) return;
 			const applied = applyKit();
 			ctx.ui.notify(
-				`Applied ${applied.settings} settings files and ${applied.skills} skills. Restart OMP to load them.`,
+				`Applied ${applied.settings} settings files and ${applied.skills} skills, including ${applied.claudeSkills} from Claude Code. Restart OMP to load them.`,
 				"info",
 			);
 		},
@@ -259,7 +281,7 @@ export default function setupExtension(pi: ExtensionAPI) {
 		if (!approved) return;
 		const applied = applyKit();
 		ctx.ui.notify(
-			`Applied ${applied.settings} settings files and ${applied.skills} skills. Restart OMP to load them.`,
+			`Applied ${applied.settings} settings files and ${applied.skills} skills, including ${applied.claudeSkills} from Claude Code. Restart OMP to load them.`,
 			"info",
 		);
 	});

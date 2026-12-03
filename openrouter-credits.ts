@@ -14,7 +14,7 @@ export interface SharedOpenRouterCredits extends OpenRouterCredits {
 const CACHE_DIR = join(homedir(), ".omp", "agent", "cache");
 const CACHE_PATH = join(CACHE_DIR, "openrouter-credits.json");
 const LOCK_PATH = join(CACHE_DIR, "openrouter-credits.lock");
-const CACHE_TTL_MS = 60_000;
+const CACHE_TTL_MS = 20_000;
 const LOCK_STALE_MS = 30_000;
 
 function readCache(): SharedOpenRouterCredits | undefined {
@@ -68,12 +68,12 @@ function acquireLock(): boolean {
 	}
 }
 
-async function waitForCache(timeoutMs: number): Promise<SharedOpenRouterCredits | undefined> {
+async function waitForCache(timeoutMs: number, afterFetchedAt = -1): Promise<SharedOpenRouterCredits | undefined> {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		await Bun.sleep(100);
 		const cached = readCache();
-		if (cached) return cached;
+		if (cached && cached.fetchedAt > afterFetchedAt) return cached;
 	}
 	return undefined;
 }
@@ -85,16 +85,20 @@ export function readSharedOpenRouterCredits(): SharedOpenRouterCredits | undefin
 export async function sharedOpenRouterCredits(
 	key: string,
 	timeoutMs = 8_000,
+	options: { force?: boolean } = {},
 ): Promise<SharedOpenRouterCredits | undefined> {
 	const cached = readCache();
-	if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached;
+	if (!options.force && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached;
 	if (!acquireLock()) {
-		if (cached) return cached;
-		return waitForCache(timeoutMs);
+		if (cached && !options.force) return cached;
+		const after = options.force ? (cached?.fetchedAt ?? -1) : -1;
+		const waited = await waitForCache(timeoutMs, after);
+		return waited ?? cached;
 	}
 	try {
 		const fresh = await fetchOpenRouterCredits(key, timeoutMs);
-		const shared = { ...fresh, fetchedAt: Date.now() };
+		const fetchedAt = Math.max(Date.now(), (cached?.fetchedAt ?? 0) + 1);
+		const shared = { ...fresh, fetchedAt };
 		writeCache(shared);
 		return shared;
 	} catch {

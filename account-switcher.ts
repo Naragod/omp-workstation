@@ -198,7 +198,7 @@ async function snapshotAccounts(
 	const openRouterPromise = (async () => {
 		const key = await ctx.modelRegistry.getApiKeyForProvider("openrouter").catch(() => undefined);
 		if (!key) return { loggedIn: false, credits: undefined };
-		const credits = await sharedOpenRouterCredits(key, timeoutMs);
+		const credits = await sharedOpenRouterCredits(key, timeoutMs, { force: true });
 		return { loggedIn: true, credits };
 	})();
 	const providers = [...new Set(config.accounts.map(account => account.provider))];

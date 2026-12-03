@@ -13,7 +13,7 @@ This package holds the whole OMP setup. Code, settings, and skills live in the p
 omp plugin install omp-workstation
 ```
 
-Restart OMP. The first session asks to apply the packaged settings and skills. It writes `config.yml`, `account-switcher.json`, `reply-gate.json`, and `mcp.json` into `~/.omp/agent`. It copies the kit's skills into `~/.omp/agent/skills`. It backs up each file first. Restart OMP after it applies them.
+Restart OMP. The first session asks to apply the packaged settings and skills. It writes `config.yml`, `account-switcher.json`, `reply-gate.json`, and `mcp.json` into `~/.omp/agent`. It copies the kit's skills and your Claude Code skills from `~/.claude/skills` into `~/.omp/agent/skills`. It backs up each file first. Restart OMP after it applies them.
 
 For a local checkout:
 
@@ -61,7 +61,7 @@ The public package ships with no account bindings. `/workstation-export` can cop
 ## What it sets
 
 - `/account` adds, edits, deletes, and switches accounts. `/account add litellm` adds LiteLLM with its first available model. It shows credits, plan usage, reset times, and login state.
-- The status line shows the model, total account credit left, session spend, and account. All windows read one shared OpenRouter credits cache for the amount left.
+- The status line shows the model, total account credit left, session spend, and account. All windows read one shared OpenRouter credits cache. It refreshes every 30 seconds and after each turn. Run `/account` to refresh it at once.
 - A spent Claude plan opens a prompt to wait, switch account, or use OpenRouter. The prompt runs outside OMP's 30 second handler cap.
 - The reply gate checks replies against `RULES.md` on every account. `/reply-gate` opens a menu for on/off, grade, language, and strictness. `/reply-gate grade` sets the reading ceiling. `/reply-gate language` sets the reply language. `/reply-gate strictness` sets how much blocks.
 - `config.yml` uses the fullscreen screen mode, so terminal `Cmd+K` cannot desync the inline transcript.

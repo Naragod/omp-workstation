@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyTemplates, copyManagedSkills, installSkills, saveTemplates, tokenizePaths } from "../setup";
+import { applyTemplates, copyManagedSkills, importClaudeSkills, installSkills, saveTemplates, tokenizePaths } from "../setup";
 
 const SETTINGS = ["account-switcher.json", "config.yml", "mcp.json", "reply-gate.json"];
 
@@ -122,6 +122,66 @@ describe("workstation settings", () => {
 			expect(backups).toHaveLength(1);
 			expect(readFileSync(join(agent, "skills", backups[0], "SKILL.md"), "utf8")).toBe("old\n");
 		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	test("importClaudeSkills copies Claude Code skills into OMP and backs up existing ones", () => {
+		const root = scratch();
+		try {
+			const home = join(root, "home");
+			const agent = join(home, ".omp", "agent");
+			mkdirSync(join(home, ".claude", "skills", "claude-skill"), { recursive: true });
+			mkdirSync(join(agent, "skills", "claude-skill"), { recursive: true });
+			writeFileSync(join(home, ".claude", "skills", "claude-skill", "SKILL.md"), "claude\n");
+			writeFileSync(join(agent, "skills", "claude-skill", "SKILL.md"), "old\n");
+
+			expect(importClaudeSkills(agent, home)).toEqual(["claude-skill"]);
+			expect(readFileSync(join(agent, "skills", "claude-skill", "SKILL.md"), "utf8")).toBe("claude\n");
+			const backups = readdirSync(join(agent, "skills")).filter(name => name.startsWith("claude-skill.bak-"));
+			expect(backups).toHaveLength(1);
+			expect(readFileSync(join(agent, "skills", backups[0], "SKILL.md"), "utf8")).toBe("old\n");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test("skill import follows symlinked Claude skill folders", () => {
+		const root = scratch();
+		try {
+			const home = join(root, "home");
+			const agent = join(home, ".omp", "agent");
+			const real = join(root, "real-skill");
+			mkdirSync(real, { recursive: true });
+			mkdirSync(join(home, ".claude", "skills"), { recursive: true });
+			writeFileSync(join(real, "SKILL.md"), "linked\n");
+			symlinkSync(real, join(home, ".claude", "skills", "linked-skill"), "dir");
+
+			expect(importClaudeSkills(agent, home)).toEqual(["linked-skill"]);
+			const target = join(agent, "skills", "linked-skill");
+			expect(lstatSync(target).isSymbolicLink()).toBe(false);
+			expect(readFileSync(join(target, "SKILL.md"), "utf8")).toBe("linked\n");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test("copyManagedSkills reads Claude skills from CLAUDE_CONFIG_DIR", () => {
+		const root = scratch();
+		const previous = process.env.CLAUDE_CONFIG_DIR;
+		try {
+			const home = join(root, "home");
+			const agent = join(home, ".omp", "agent");
+			const kit = join(root, "kit");
+			const claude = join(root, "claude-config");
+			mkdirSync(join(claude, "skills", "custom-claude"), { recursive: true });
+			writeFileSync(join(claude, "skills", "custom-claude", "SKILL.md"), "custom\n");
+			process.env.CLAUDE_CONFIG_DIR = claude;
+
+			expect(copyManagedSkills(agent, kit, home)).toEqual(["custom-claude"]);
+			expect(readFileSync(join(kit, "skills", "custom-claude", "SKILL.md"), "utf8")).toBe("custom\n");
+		} finally {
+			if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+			else process.env.CLAUDE_CONFIG_DIR = previous;
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
